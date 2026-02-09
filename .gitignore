@@ -1,0 +1,14 @@
+# Ignore everything by default
+/*
+
+# But DO NOT ignore these specific files/folders
+!index.qmd
+!_quarto.yml
+!docs/
+!dashboard.bib
+!.gitignore
+
+# Ignore Quarto's internal cache/temp folders
+/.quarto/
+/*_files/
+/*_cache/

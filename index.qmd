@@ -1,0 +1,563 @@
+---
+title: "hazGAN Dashboard"
+format: 
+  html:
+    page-layout: full
+    toc: true
+    embed-resources: true
+bibliography: dashboard.bib
+jupyter: python3
+---
+
+## Evaluation metrics
+
+### Extremal correlation metrics
+
+To measure the level of extremal dependence between two variables $X_1\sim F_1$ and $X_2 \sim F_2$, the extremal correlation between them, $\chi$, above a fixed high threshold $u$ can be written as[@coles1999, pp.346]:
+
+$$
+\chi(u) = \frac{\Pr(F_1(X_1) > u, F_2(X_2) > u)}{\Pr(F_1(X_1) > u)} = \frac{\Pr(F_1(X_1) > u, F_2(X_2) > u)}{1-u}
+$$
+
+Various estimators exist for $\chi(u)$ [@coles1999]. We will use:
+
+$$
+\hat\chi(u) = \frac{\sum_{i=1}^n \mathbb{1}\{F_1(X_{1i}) > u, F_2(X_{2i}) > u\}}{\sum_{i=1}^n \mathbb{1}\{F_1(X_{1i}) > u\}}
+$$
+
+**Note:** The true extremal dependence $\chi$ is defined as the asymptotic limit of $\chi(u)$ as $u \to 1$; however, in practice a finite, high threshold $u$ is used to estimate $\chi$. The extremal correlation takes values in $[0, 1]$, where $\chi = 0$ indicates asymptotic independence and $\chi > 0$ indicates asymptotic dependence. The higher the value of $\chi$, the stronger the extremal dependence between the two variables.
+
+**Note:** While the $\chi$ metric tells us the strength of extremal dependence, it does not provide information about the asymptotic independence case: where the variables maintain some dependence at finite, high levels. To assess the strength of asymptotic independence, we can use the $\bar\chi$ metric, which is defined as [@coles1999, pp.348]:
+$$
+\bar\chi(u) = \frac{2\log(1-u)}{\log\Pr(F_1(X_1) > u, F_2(X_2) > u)} - 1
+$$
+
+While this metric is an important compenent to classifying extremal dependence, we will focus on the $\chi(u)$ metric for now. Results for $\bar\chi(u)$ are generally similar.
+
+#### Calculation
+
+The $F(\cdot)$ distribution functions are calculated on-the-fly using Weibull plotting positions, calculated as $F(x_{(i)}) = \frac{i}{{n+1}}$ for the $i$-th order statistic $x_{(i)}$. This ensures that the $\chi(u)$ estimates reflect only the dependence structure between the relative ranks of the data, and not any discrepancies between the marginal distributions.
+
+While we have already calculated the semi-empirical distribution function using Eq. (1.3) of @heffernan2004 for all margins, these risk biasing extremal correlation estimates due to the post facto sampling of the 150 most extreme events. Using them risks biasing the $\chi(u)$ estimates. Indeed, the filtered pseudo-observations turn out to be generally left-skewed, indicating some level of association between the global maximum 10 m wind speed and all other variables.
+
+Note that this means the $u$ threshold is the $u$-th quantile of the filtered data, reflecting an even higher quantile of the parent distribution.
+
+## ERA5 training data properties
+
+The next table shows the monthly median climatology across the domain for wind speed, precipitation, and sea-level pressure (negated). The data used for training represents anomalies from the climatological medians, and the second column shows the median anomaly across the domain for wind speed, precipitation, and sea-level pressure. The third column shows the raw medians across the entire data.
+
+```{python}
+#| echo: false
+#| output: asis
+
+import os
+import pandas as pd
+from pathlib import Path
+from IPython.display import display, Markdown
+
+# Define the distributions we want to compare
+
+wd = Path("stats")
+domain = "gaussian" # same for all domains
+
+df = pd.read_csv(wd / f"{domain}.csv")
+display(df)
+```
+
+### Extremal correlations
+
+The next figures plot the empirically estimated extremal correlations (ECs) between randomly selected pairs of samples to visualise how $\hat\chi(u)$ varys with extremeness. EC plots are shown alongside scatter plots of the Gumbel-transformed variables.
+
+* **Left column:** Spatial correlation between 10 m wind speeds at two randomly selected points.
+* **Right column:** Bivariate correlation between 10 m wind speed and total precipitation at a randomly selected point.
+
+The dashed red lines correspond the the $u=0.8$ quantile, and the value of $\chi(0.8)$ is indicated in red in the $\chi(u)$ plots. A solid line is shown for estimates based on more than five estimates, and a dotted line is used otherwise. Results for fewer than five estimates are expected to be unreliable, and are shown for illustrative purposes only; theire values should not be prioritised over the trend of the more reliable estimates at lower quantiles.
+
+A variety of extremal behaviours are present, some figures show $\chi(u)$ decaying to zero, indicating asymptotic independence, while others show $\chi(u)$ stabilising above zero, indicating asymptotic dependence. Other research has found evidence that the dependence structure  of wind speeds is asymptotically **independent** [@dawkins2018], a result which these results generally corroborate. The $\chi(u)$ plots also show some variability at high quantiles, which is expected given the finite sample size of 150 events.
+
+**Note:** Based on these plots, $\chi(0.8)$ is deemed a reasonably high threshold to use for validation, thus capturing tail behaviour without losing too much data.
+
+```{python}
+#| echo: false
+#| output: asis
+
+import os
+import pandas as pd
+from pathlib import Path
+from IPython.display import display, Markdown
+
+# Define the distributions we want to compare
+
+chipath = Path("chi") / "train"
+chibarpath = Path("chibar") / "train"
+
+fields = ["u10", "u10_tp"]
+
+display(Markdown("::: {.panel-tabset}"))
+for i in range(5):
+    display(Markdown(f"\n### Sample {i+1}"))
+    display(Markdown("\n::: {layout-ncol=2}\n"))
+    for path in [chipath, chibarpath]:
+        for field in fields:
+            figpath = path / field / f"{str(i+1).zfill(2)}.png"
+            label = f"{path.parts[0]} - {field}"
+            display(Markdown(f"\n![{label}]({figpath})\n"))
+    display(Markdown("\n::: \n")) # close 2 col layout
+display(Markdown("\n::: \n")) # close tabset
+
+```
+
+# Results
+
+The next sections show the results of training four different hazGAN models using different training margins for each: simple rescaling (referred to as 'rescaled'), uniform, Gaussian, and Gumbel.
+
+## Footprints
+
+This figure shows footprints (ordered by domain-maximum wind speed) for the 10 m wind speed variable for the rescaled, uniform, Gaussian, and Gumbel-trained models. Overall, the rescaled and Gumbel footprints look most similar to the ERA5 training data. Uniform-trained events are more extreme and overly-widespread, suggesting a failure of the model to learn ergodicity (decreasing dependence with increasing spatial distance) or decreasing dependence with extremeness [@huser2025]. The footprints generated by simple rescaling also look reasonable, although the track shapes appear more simple and ellipsoidal than the Gumbel or Gaussian-trained models; there are few long tracks with clear changes of direction.
+
+
+```{python}
+#| echo: false
+#| output: asis
+
+import os
+import pandas as pd
+from pathlib import Path
+from IPython.display import display, Markdown
+
+# Define the distributions we want to compare
+domains = ["rescaled", "uniform", "gumbel", "gaussian"]
+wd = "samples-64x64"
+
+display(Markdown("::: {.panel-tabset}"))
+for domain in domains:
+    display(Markdown(f"### {domain.title()}"))
+    figpath = Path(wd) / domain / "u10_x.png"
+    display(Markdown(f"![]({figpath})\n"))            
+display(Markdown("::: \n"))
+```
+
+## Univariate properties
+### Event distributions
+
+First, we examine how the models captured the distribution of events of different intensities, categorising events according to their domain-maximum wind speed. We also calculate the KL divergence, JS divergence, and Wasserstein distance between the generated and training data distributions of event intensities, normalising the Wasserstein distance by the standard deviation of the training data distribution.
+
+Both rescaled and uniform-trained models perform poorly here with higher divergence scores across all three metrics. Surprisingly, the Gaussian-trained model has a heavier tail than the Gumbel-trained model, generating wind speeds in the 50–55 mps range. It outperforms the Gumbel-trained model on all three divergence metrics, although the differences are small.
+
+```{python}
+#| echo: false
+#| output: asis
+
+import os
+import pandas as pd
+from pathlib import Path
+from IPython.display import display, Markdown
+from pdf2image import convert_from_path
+
+# Define the distributions we want to compare
+# TODO print stats on each page
+domains = ["rescaled", "uniform", "gumbel", "gaussian"]
+wd = Path("saffir-simpson")
+
+def display_pdf(png_path:str):
+    if not os.path.exists(png_path):
+        pdf_path = png_path.with_suffix(".pdf")
+        im = convert_from_path(pdf_path, dpi=300)[0]
+        im.save(png_path, 'PNG')
+        display(Markdown(f"![]({png_path})\n")) 
+    else:
+        display(Markdown(f"![]({png_path})\n")) 
+
+metrics = wd / "metrics.csv"
+df = pd.read_csv(metrics, index_col=0)
+
+display(Markdown("::: {.panel-tabset}"))
+for domain in domains:
+    display(Markdown(f"### {domain.title()}"))
+    figpath = wd / f"{domain}.png"
+    display_pdf(figpath)
+    
+    kldiv = df.loc["kl divergence", domain]
+    jsdiv = df.loc["js divergence", domain]
+    wsdis = df.loc["wasserstein distance", domain]
+
+    display(Markdown(f"KL Divergence: **{kldiv:.3f}** · JS Divergence: **{jsdiv:.3f}** · Wasserstein Distance: **{wsdis:.3f}**\n"))
+
+display(Markdown("::: \n"))
+```
+
+### Global/tail distributions
+
+The following histograms show the training and generated distributions transformed to the Gumbel scale, across all pixels and events in the training (grey bars) and generated (black line) data for each model.
+
+All models appear to fit the bulk of the data well. Gumbel and Gaussian-trained models show the smoothest tail decay, with Gaussian again showing a slightly heavier tail. Rescaled and uniform-trained models show more irregular tail behaviour, with the uniform-trained model showing the poorest fit and a large number of values clustered at a very high value.
+
+```{python}
+#| echo: false
+#| output: asis
+
+import os
+import pandas as pd
+from pathlib import Path
+from IPython.display import display, Markdown
+
+# Define the distributions we want to compare
+domains = ["rescaled", "uniform", "gumbel", "gaussian"]
+fields = ["u10", "tp", "mslp"]
+wd = Path("tails") / "rp10000"
+
+def display_pdf(png_path:str):
+    if not os.path.exists(png_path):
+        pdf_path = png_path.with_suffix(".pdf")
+        im = convert_from_path(pdf_path, dpi=300)[0]
+        im.save(png_path, 'PNG')
+        display(Markdown(f"![]({png_path})\n")) 
+    else:
+        display(Markdown(f"![]({png_path})\n")) 
+
+
+display(Markdown("::: {.panel-tabset}"))
+for field in fields:
+    display(Markdown(f"\n### {field.upper()}"))
+    figpath = Path(wd) / f"{field}.png"
+    display_pdf(figpath)          
+display(Markdown("::: \n"))
+```
+
+### Marginal distributions
+
+The following table shows the Wasserstein distance between the training and generated data distributions for each variable, averaged across the spatial domain. Once again, Gaussian and Gumbel-trained models consistently outperform the rescaled and uniform-trained models.
+
+```{python}
+#| echo: false
+#| output: asis
+
+import os
+import pandas as pd
+from pathlib import Path
+from IPython.display import display, Markdown
+
+wd = Path("wasserstein")
+
+# categorical ordering
+order = ["rescaled", "uniform", "gaussian", "gumbel"]
+df = pd.read_csv(wd / "summary.csv")
+df = df[df["metric"] == "mean"].copy()
+df["margins"] = pd.Categorical(df["margins"], categories=order, ordered=True)
+df = df.groupby(["field", "margins"], observed=False).agg({"value": "mean"})
+display(df)
+```
+
+## Spatial dependencies
+
+### Extremal correlations
+
+* In all cases 'jumps' are visible in the uniform margins.
+* All models do well with the high EC pair (7, 6) and (7, 8).
+* For the first pair, the rescaled model overestimates the EC, while the Gumbel and Gaussian underestimate it.
+* Gumbel and Gaussian do good on the second pair (20 35) & (49, 45), and rescaled does ok.
+* Rescaled underestimates the EC for the third pair, while Gumbel and Gaussian again do well. Uniform does okay except for the jumps in the marginal tails. Gumbel and uniform (sans jumps) do best for the fourth pair, while rescaled and Gaussian underestimate the EC.
+
+```{python}
+#| echo: false
+#| output: asis
+
+import os
+import pandas as pd
+from pathlib import Path
+from IPython.display import display, Markdown
+
+# Define the distributions we want to compare
+
+trndir = Path("chi") / "train"
+gendir = Path("chi") / "gen" / "rp10000"
+
+domains = ["rescaled", "uniform", "gaussian", "gumbel"]
+
+fields = ["u10"]
+
+for field in fields:
+    display(Markdown("::: {.panel-tabset}"))
+
+    for i in range(5):
+        # make 2x2 layout in tab
+        display(Markdown(f"\n### {field.upper()} sample {i+1}"))
+        display(Markdown("\n::: {layout-ncol=2}\n"))
+
+        trnpath = trndir / field / f"{str(i+1).zfill(2)}.png"
+        display(Markdown(f"\n![ERA5]({trnpath})\n"))         
+
+        for domain in domains:
+            genpath = gendir / domain / field / f"{str(i+1).zfill(2)}.png"
+            display(Markdown(f"\n![{domain.title()}]({genpath})\n"))
+        display(Markdown("\n::: \n")) # end of 2 col layout
+    display(Markdown("\n::: \n")) # end of tabset
+display(Markdown("\n"))
+```
+
+## Extremal correlation heatmaps
+
+Moving on from single-pair samples, the next figures show the maps of ECs between all pairs of points across the spatial domain, as well as the Pearson correlation and MAE between the generated and training EC maps.
+
+The rescaled model appears to underestimate overall dependence in the extremes, particularly with increasing distance, this is consistent with our earlier observation that the rescaled model failed to generate the long, winding storm tracks visible in the training data.
+
+The uniform, Gaussian, and Gumbel heatmaps all look quite similar, we get more detail from the summary table below: the three models perform well here, with correlations > 0.8 and MAEs below 0.1 for all fields, with the Gumbel-trained model performing best. 
+
+```{python}
+#| echo: false
+#| output: asis
+import os
+import pandas as pd
+from pathlib import Path
+from IPython.display import display, Markdown
+
+domains = ["rescaled", "uniform", "gaussian", "gumbel"]
+fields = [0, 1, 2]
+labels = ["u10", "tp", "mslp"]
+wd = Path("corr-spatial")
+
+df = pd.read_csv(wd / "summary.csv")
+cols = list(df.columns)
+cols[0] = "metric"
+cols[1] = "domain"
+df.columns = cols
+df = df[df["metric"] == "extremal"].copy()
+df = df.set_index("domain")
+
+display(Markdown("::: {.panel-tabset}"))
+for domain in domains:
+    display(Markdown(f"### {domain.title()}"))
+    mae_avg = df.loc[domain, "mae (avg)"]
+    r_avg = df.loc[domain, "r (avg)"]
+    display(Markdown(f"MAE (avg): **{mae_avg:.3f}** · R (avg): **{r_avg:.3f}**\n")) 
+
+    for field, label in zip(fields, labels):
+        figpath = wd / domain / f"extcorr_{field}.png"
+        display(Markdown(f"\n![{label}]({figpath}){{width=80%}}\n"))
+
+display(Markdown("::: \n"))
+
+display(Markdown(f"\n## Summary table"))
+display(df)
+display(Markdown("\n"))
+```
+
+
+# Bivariate dependencies
+
+## Extremal correlation plots
+
+The next plots show the bivariate distribution of 10 m wind speed and total precipitation at a randomly selected point, alongside the $\chi(u)$ plot for the same pair of variables.
+
+Overall, the Gumbel and Gaussian-trained models capture more complex non-ellipsoidal dependence structures, the uniform looked promising apart from the marginal jumps, and the rescaled model shows a more simple ellipsoidal dependence structure.
+
+```{python}
+#| echo: false
+#| output: asis
+
+import os
+import pandas as pd
+from pathlib import Path
+from IPython.display import display, Markdown
+
+# Define the distributions we want to compare
+
+trndir = Path("chi") / "train"
+gendir = Path("chi") / "gen" / "rp10000"
+
+domains = ["rescaled", "uniform", "gaussian", "gumbel"]
+
+fields = ["u10_tp"]
+
+for field in fields:
+    display(Markdown(f"\n### {field.upper()}"))
+    display(Markdown("::: {.panel-tabset}"))
+
+    for i in range(5):
+        display(Markdown(f"\n### Sample {i+1}"))
+        display(Markdown("\n::: {layout-ncol=2}\n"))
+
+        trnpath = trndir / field / f"{str(i+1).zfill(2)}.png"
+        display(Markdown(f"![ERA5]({trnpath})"))         
+
+        for domain in domains:
+            genpath = gendir / domain / field / f"{str(i+1).zfill(2)}.png"
+            display(Markdown(f"\n![{domain.title()}]({genpath})\n"))   
+        display(Markdown("\n::: \n")) # end of 2 col layout
+    display(Markdown("\n::: \n")) # end of tabset
+display(Markdown("\n"))
+```
+
+## Extremal correlation maps
+
+The models show generally worse performance in capturing the bivariate ECs than the spatial ECs, with correlations above 0.6 for uniform, Gaussian, and Gumbel models, and the worst MAE of the three slightly above 0.1. This seems to reflect the multivariate dependence task being more difficult, and we will see later that the @heffernan2004 conditional exceedance model also struggles more to learn the multivariate dependence structure, compared to the spatial dependence structure.
+
+```{python}
+#| echo: false
+#| output: asis
+import os
+import pandas as pd
+from pathlib import Path
+from IPython.display import display, Markdown
+
+domains = ["rescaled", "uniform", "gaussian", "gumbel"]
+fields = ["01", "02", "12"]
+fieldnames = ["u10 v tp", "u10 v mslp", "tp v mslp"]
+wd = Path("corr-fields")
+
+df = pd.read_csv(wd / "summary.csv")
+cols = list(df.columns)
+cols[0] = "metric"
+cols[1] = "domain"
+df.columns = cols
+df = df[df["metric"] == "extremal"].copy()
+df = df.set_index("domain")
+
+display(Markdown(f"\n## fields {field}"))
+display(Markdown("::: {.panel-tabset}"))
+for domain in domains:
+    display(Markdown(f"### {domain.title()}"))
+    mae_avg = df.loc[domain, "mae (avg)"]
+    r_avg = df.loc[domain, "r (avg)"]
+    display(Markdown(f"MAE (avg): **{mae_avg:.3f}** · R (avg): **{r_avg:.3f}**\n"))
+
+    for field, fieldname in zip(fields, fieldnames):
+        figpath = wd / domain / f"extcorr_{field}.png"
+        display(Markdown(f"\n![{fieldname}]({figpath}){{width=80%}}\n"))   
+display(Markdown("::: \n "))
+
+display(Markdown(f"\n## Summary"))
+display(df)
+display(Markdown("\n "))
+```
+
+## Scatter Plots
+
+The next plots show the bivariate scatter plots of 10 m wind speed and total precipitation in physical space, at specific points of interest. We observe a similar pattern the Gumbel scatterplots, however the effect of the ellipsoidal dependence structure of the rescaled model and the jumps in the uniform model are more visible here, emphasised by the inverse PIT magnifying small discrepancies on the standardised scales.
+
+```{python}
+#| echo: false
+#| output: asis
+
+import os
+import pandas as pd
+from pathlib import Path
+from IPython.display import display, Markdown
+from pdf2image import convert_from_path
+
+# Define the distributions we want to compare
+# TODO print stats on each page
+domains = ["rescaled", "uniform", "gaussian", "gumbel"]
+wd = "scatter-ops"
+ops = ["chittagong-dhaka", "buoy_23007-buoy_23008", "buoy_23218-buoy_23223"]
+fields = ["u10", "tp", "mslp"]
+fieldlabels = ["10 m wind speed", "total precipitation", "sea-level pressure"]
+
+def display_pdf(png_path:str, label:str=''):
+    if not os.path.exists(png_path):
+        pdf_path = png_path.with_suffix(".pdf")
+        im = convert_from_path(pdf_path, dpi=300)[0]
+        im.save(png_path, 'PNG')
+        display(Markdown(f"\n![{label}]({png_path})\n")) 
+    else:
+        display(Markdown(f"\n![{label}]({png_path})\n"))     
+
+i = 0
+
+for field, fieldlabel in zip(fields, fieldlabels):
+    display(Markdown(f"\n### {fieldlabel}")) 
+    display(Markdown("::: {.panel-tabset}"))
+    for op in ops:
+        display(Markdown(f"\n## {op}"))
+        display(Markdown("\n::: {layout-ncol=2}\n"))
+        for domain in domains:
+            figpath = Path(wd) / domain / op / f"{field}.png"
+            display_pdf(figpath, label=domain.title())
+        display(Markdown("\n::: \n")) # end of 2 col layout
+        i += 1
+    display(Markdown("::: \n \n")) # end of tabset
+```
+
+# Benchmarking: Heffernan–Tawn (2004)
+
+This section introduces some benchmarking against the widely used Heffernan–Tawn (2004) model for multivariate extremes, which models the distribution of one variable given that another variable exceeds a high threshold. This is a common approach in extreme value theory for modelling the dependence structure between variables in the tails of their distributions.
+
+## Intro
+
+The Heffernan–Tawn (2004) model, for two Gumbel-distributed variables $Y_i$ and $Y_j$, models the probability that $Y_j$ exceeds a high threshold $u$ given that $Y_i$ exceeds $u$ as [@heffernan2004, Eq. 4.1]:
+
+$$
+Y_j = a(Y_i) + b(Y_i)Z, \quad Z \sim G_{|i}
+$$
+
+where $G_{|i}$ is the residual distribution after normalising with $a(\cdot)$ and $b(\cdot)$. The form of $G_{|i}$ may vary, and depends on whether the margins of the residual distribution are asymptotically dependent. The functions $a(\cdot)$ and $b(\cdot)$ can take the form:
+
+$$
+a(y) = \alpha y, \quad b(y) = y^\beta
+$$
+
+This naturally scales up to the multivariate case, where we can model the distribution of all other variables $Y_{-i}$ given that $Y_i$ exceeds $u$.
+
+## Set-up
+
+The Heffernan–Tawn (2004) conditional exceedance model is provided in R's `texmex` package. However, the `mexDependence` function integrates the GPD fitting of Eq. (3.2) and the fitting of the Heffernan–Tawn model in Eq. (4.1). Since our data has already been transformed using Eq. (3.2), we customise the `texmex` to accept pseudo-observations and fit the dependence model directly. Confidence intervals are standard t-intervals based on the standard errors of the parameter estimates.
+
+A second complication arises from the subsetting of the data ($n=1249$) to the 150 most extreme windstorms, based on the global maximum 10 m wind speed. This was done to train the GAN on only the most extreme events, but it means that the marginal distributions of the data are no longer exactly uniform, and their transform will no longer be exactly Gumbel. This is ok because the optimisation is a log-likelihood of multiple independent pieces of evidence (samples); *i.e.*, the relationship between them is not important. To be as fair as possible, we fit Heffernan--Tawn models to both the filtered pseudo-observations and ecdfs recalculated on the filtered data, and choose the approach which performs best, which turned out to be the filtered pseudo-observations.
+
+The extremal correlation was calculated for all randomly samples pairs of points using the empricical distribution function to transform the data to the Gumbel scale (as described in the intro). This makes sure the $\chi(u)$ estimates reflect only the dependence structure between the relative ranks of the data, and not any discrepancies between the marginal distributions. Fitting the ECDF to 150 points results in banding on the $x$-axis, as there are only so many unique values with denominator of 150. This is expected to lead to some variability in the $\chi(u)$ estimates at high quantiles, which is observed in the plots. 
+
+## Results
+
+Overall, the hazGAN model produces better estimates of $\chi(0.8)$ than the @heffernan2004 model in this case. This result is promising, especially due to the high scalability of the GAN approach; however should be interpreted with caution. Given that no underlying theory as yet supports the use of GANs for modelling multivariate extremes and the known propensity of deep learning models to hallucinate or overfit, an extensive and comprehensive range of diagnostic tests on a diverse array of data types and dependence structures would be required to amass enough empirical evidence to draw full conclusions about the competitiveness of the GAN approach with models with strong statistical foundations like the @heffernan2004 model.
+
+```{python}
+#| echo: false
+#| output: asis
+
+import os
+import pandas as pd
+from pathlib import Path
+from IPython.display import display, Markdown
+from pdf2image import convert_from_path
+
+wd = Path("ht2004")
+
+display(Markdown(f"\n### Results\n"))
+
+display(Markdown("::: {.panel-tabset}"))
+for fig in ["multiv", "spatial"]:
+    display(Markdown(f"\n## {fig}"))   
+    figpath = wd / f"extcorrs_{fig}.png"
+    display(Markdown(f"![]({figpath})\n")) 
+    display(Markdown("\n"))
+
+display(Markdown("::: \n \n"))
+```
+
+
+# Conclusions
+
+1. Simply rescaling the data performs the worst overall.
+   1. This is most notable in the bivariate scatter plots. The model has struggled to learn the complex shapes of the bivariate distributions, and produces overly-simplistic, ellipsoidal dependence structures (see scatter plots). It also underestimates extremal correlation across space, leading to truncated storm tracks (see footprints & spatial heatmaps). 
+   2. We hypothesise that this is likely because the marginal transforms add an additional layer of standardisation to the training data, freeing-up model capacity for learning other aspects of the complex dependence structures. 
+   3. Furthermore, while the rescaled model will extrapolate to new extremes---provided it is trained with sufficient headroom for extrapolation, unlike the other models, there is no theoretical justification for new values produced. Additionally, we are relying on the model to learn both the correct dependence structure and the correct tail distribution; this is a much harder task.
+2. While uniform margin can learn the dependence structure, they perform poorly on the marginal scales. In particular, the uniform scale loses resolution in the tails, leading to large jumps in the tails in physical space. For modelling extremes in applications such as risk analysis, this is unacceptable.
+4. The Gumbel and Gaussian models perform well and similarly across all performance metrics. The Gaussian performs very marginally better on the univariate metrics; however, the differnce is likely not significant given the inherent stochasticity of the StyleGAN2 training process.
+5. The results of benchmarking against the @heffernan2004 model are promising, but further tests using a wider range of data types and dependence structures are required to draw conclusions about the true competitiveness of the GAN approach with models with strong statistical foundations like the @heffernan2004 model.
+6. Furthermore, while these results are promising, this model has only been validated on finite real world data, with unknown true extremal dependence structure. To further validate the model, it would be useful to test it on synthetic data with known extremal dependence structure, to see how well it can capture a wider range of extremal dependence structures, and to understand the conditions under which it performs well or poorly. While this is beyond the scope of the current work, it is an important next step for future work before the model can be confidently applied to real world data for risk analysis or other applications.
+
+
+---
+
+## References
+
+::: {#refs}
+:::
+
+---
+
+# Appendix{.appendix}
+
+Add @huster2021 experiments here to explain choice of training formulation.
+
+See: [/Users/alison/Local/github/paretogan-hazGAN](/Users/alison/Local/github/paretogan-hazGAN).
